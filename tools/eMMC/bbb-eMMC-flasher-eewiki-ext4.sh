@@ -1,6 +1,6 @@
 #!/bin/bash -e
 #
-# Copyright (c) 2013-2020 Robert Nelson <robertcnelson@gmail.com>
+# Copyright (c) 2013-2023 Robert Nelson <robertcnelson@gmail.com>
 # Portions copyright (c) 2014 Charles Steinkuehler <charles@steinkuehler.net>
 #
 # Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -24,11 +24,8 @@
 #This script assumes, these packages are installed, as network may not be setup
 #dosfstools initramfs-tools rsync u-boot-tools
 
-version_message="1.20200709: Fix v5.4.x eeprom read..."
+version_message="1.20230304.0: Fix dd locations..."
 #
-#https://rcn-ee.com/repos/bootloader/am335x_evm/
-http_spl="MLO-am335x_evm-v2019.04-r13"
-http_uboot="u-boot-am335x_evm-v2019.04-r13.img"
 
 #mke2fs -c
 #Check the device for bad blocks before creating the file system.
@@ -176,12 +173,12 @@ copy_boot () {
 		cp -v /boot/uboot/MLO /tmp/boot/MLO || write_failure
 		flush_cache
 
-		cp -v /boot/uboot/u-boot.img /tmp/boot/u-boot.img || write_failure
+		cp -v /boot/uboot/u-boot-dtb.img /tmp/boot/u-boot-dtb.img || write_failure
 		flush_cache
 	fi
 
 	message="rsync: /boot/uboot/ -> /tmp/boot/" ; broadcast
-	rsync -aAx /boot/uboot/ /tmp/boot/ --exclude={MLO,u-boot.img,uEnv.txt} || write_failure
+	rsync -aAXx /boot/uboot/ /tmp/boot/ --exclude={MLO,u-boot-dtb.img,uEnv.txt} || write_failure
 	flush_cache
 
 	flush_cache
@@ -197,7 +194,7 @@ copy_rootfs () {
 	mount ${destination}p${media_rootfs} /tmp/rootfs/ -o async,noatime
 
 	message="rsync: / -> /tmp/rootfs/" ; broadcast
-	rsync -aAx /* /tmp/rootfs/ --exclude={/dev/*,/proc/*,/sys/*,/tmp/*,/run/*,/mnt/*,/media/*,/lost+found,/lib/modules/*,/uEnv.txt} || write_failure
+	rsync -aAXx /* /tmp/rootfs/ --exclude={/dev/*,/proc/*,/sys/*,/tmp/*,/run/*,/mnt/*,/media/*,/lost+found,/lib/modules/*,/uEnv.txt} || write_failure
 	flush_cache
 
 	if [ -d /tmp/rootfs/etc/ssh/ ] ; then
@@ -210,7 +207,7 @@ copy_rootfs () {
 
 	message="Copying: Kernel modules" ; broadcast
 	message="rsync: /lib/modules/$(uname -r)/ -> /tmp/rootfs/lib/modules/$(uname -r)/" ; broadcast
-	rsync -aAx /lib/modules/$(uname -r)/* /tmp/rootfs/lib/modules/$(uname -r)/ || write_failure
+	rsync -aAXx /lib/modules/$(uname -r)/* /tmp/rootfs/lib/modules/$(uname -r)/ || write_failure
 	flush_cache
 
 	message="Copying: ${source}p${media_rootfs} -> ${destination}p${media_rootfs} complete" ; broadcast
@@ -298,14 +295,14 @@ partition_drive () {
 
 	if [ "x${dd_spl_uboot_backup}" = "x" ] ; then
 		spl_uboot_name=MLO
-		dd_spl_uboot_count="1"
+		dd_spl_uboot_count="2"
 		dd_spl_uboot_seek="1"
 		dd_spl_uboot_conf=""
 		dd_spl_uboot_bs="128k"
 		dd_spl_uboot_backup=/opt/backup/uboot/MLO
 
 		echo "spl_uboot_name=${spl_uboot_name}" >> /boot/SOC.sh
-		echo "dd_spl_uboot_count=1" >> /boot/SOC.sh
+		echo "dd_spl_uboot_count=2" >> /boot/SOC.sh
 		echo "dd_spl_uboot_seek=1" >> /boot/SOC.sh
 		echo "dd_spl_uboot_conf=" >> /boot/SOC.sh
 		echo "dd_spl_uboot_bs=128k" >> /boot/SOC.sh
@@ -313,33 +310,31 @@ partition_drive () {
 	fi
 
 	if [ ! -f /opt/backup/uboot/MLO ] ; then
-		mkdir -p /opt/backup/uboot/
-		wget --directory-prefix=/opt/backup/uboot/ http://rcn-ee.com/repos/bootloader/am335x_evm/${http_spl}
-		mv /opt/backup/uboot/${http_spl} /opt/backup/uboot/MLO
+		echo "[ERROR] MLO was not copied [https://forum.digikey.com/t/debian-getting-started-with-the-beaglebone-black/12967]"
+		exit 2
 	fi
 
 	if [ "x${dd_uboot_backup}" = "x" ] ; then
-		uboot_name=u-boot.img
-		dd_uboot_count="2"
+		uboot_name=u-boot-dtb.img
+		dd_uboot_count="4"
 		dd_uboot_seek="1"
 		dd_uboot_conf=""
 		dd_uboot_bs="384k"
-		dd_uboot_backup=/opt/backup/uboot/u-boot.img
+		dd_uboot_backup=/opt/backup/uboot/u-boot-dtb.img
 
 		echo "uboot_name=${uboot_name}" >> /boot/SOC.sh
-		echo "dd_uboot_count=2" >> /boot/SOC.sh
+		echo "dd_uboot_count=4" >> /boot/SOC.sh
 		echo "dd_uboot_seek=1" >> /boot/SOC.sh
 		echo "dd_uboot_conf=" >> /boot/SOC.sh
 		echo "dd_uboot_bs=384k" >> /boot/SOC.sh
-		echo "boot_name=u-boot.img" >> /boot/SOC.sh
+		echo "boot_name=u-boot-dtb.img" >> /boot/SOC.sh
 
 		echo "dd_uboot_name=${dd_uboot_name}" >> /boot/SOC.sh
 	fi
 
-	if [ ! -f /opt/backup/uboot/u-boot.img ] ; then
-		mkdir -p /opt/backup/uboot/
-		wget --directory-prefix=/opt/backup/uboot/ http://rcn-ee.com/repos/bootloader/am335x_evm/${http_uboot}
-		mv /opt/backup/uboot/${http_uboot} /opt/backup/uboot/u-boot.img
+	if [ ! -f /opt/backup/uboot/u-boot-dtb.img ] ; then
+		echo "[ERROR] u-boot-dtb.img was not copied [https://forum.digikey.com/t/debian-getting-started-with-the-beaglebone-black/12967]"
+		exit 2
 	fi
 
 	dd_bootloader
